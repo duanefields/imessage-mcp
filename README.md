@@ -18,8 +18,8 @@ transports, with password-guarded OAuth 2.1 on the HTTP side and a LaunchAgent
 behind a tunnel. Sending is done as well, restricted to conversations that
 already exist.
 
-Starting new conversations, attachment contents, and a full-text search index
-are deliberately deferred. See `docs/scope.md` for the design, the measurements
+Starting new conversations and a full-text search index are deliberately
+deferred. See `docs/scope.md` for the design, the measurements
 behind it, and the condition that would bring each deferred item back.
 
 ## Tools
@@ -30,7 +30,8 @@ behind it, and the condition that would bring each deferred item back.
 | `get_messages`     | One conversation, paginated, newest first                |
 | `search_messages`  | Case-insensitive across the whole archive, not a window  |
 | `get_participants` | Chat members, resolved names, service                    |
-| `get_attachments`  | Metadata only: filename, MIME type, size, direction      |
+| `get_attachments`  | Metadata: filename, MIME type, size, direction, guid     |
+| `read_attachment`  | A photo as an image, a PDF as text, a text file as text  |
 | `get_unread`       | What arrived while you were away                         |
 | `send_message`     | Existing conversations only, addressed by chat GUID      |
 

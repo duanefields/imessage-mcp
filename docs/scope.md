@@ -86,7 +86,7 @@ client months later.
 
 ## Tool surface
 
-Six read tools and one write tool. Parity with the reference implementation, plus unread, which
+Seven read tools and one write tool. Parity with the reference implementation, plus unread, which
 is the tool that justifies the whole project on a phone.
 
 | Tool               | Notes                                                                |
@@ -95,7 +95,8 @@ is the tool that justifies the whole project on a phone.
 | `get_messages`     | One chat, paginated, newest-first                                    |
 | `search_messages`  | Case-insensitive across chats — see the search note below            |
 | `get_participants` | Chat members, resolved names, service (iMessage/SMS/RCS)             |
-| `get_attachments`  | Metadata only: filename, MIME type, size, direction                  |
+| `get_attachments`  | Metadata: filename, MIME type, size, direction, guid                 |
+| `read_attachment`  | Contents of one attachment -- see "Attachment contents" below      |
 | `get_unread`       | What arrived while you were away — the mobile use case               |
 | `send_message`     | Existing chats only, addressed by GUID                               |
 
@@ -150,6 +151,36 @@ what the sender already took back.
 
 Deferred to a later pass, once the read surface has been used in anger: group rename events.
 
+### Attachment contents
+
+Previously deferred until "an explicit decision to let image bytes leave the machine." That
+decision was made on 2026-12-06: the point of the server is that an agent can act on what was
+sent, and a photo of a receipt or a PDF of an itinerary is often the whole message.
+
+`read_attachment` takes an attachment_guid. Messages that have attachments carry them, guid
+included, in `get_messages`, `get_unread` and `search_messages`, so a photo seen in a thread can
+be opened without a second listing. What comes back depends on the file:
+
+| Kind                 | Returned as                                                          |
+| :------------------- | :------------------------------------------------------------------- |
+| Image (HEIC, JPEG…)  | Re-encoded JPEG (PNG if transparent), upright, long edge ≤ 1568px    |
+| PDF                  | Text per page, paginated by page; pages with no text layer rendered  |
+| Plain text, vCard…   | The text, capped at 100,000 characters                               |
+| Video, audio, other  | Refused with a reason                                                |
+
+iPhone photos are HEIC, which models do not accept, and a full-size one is far larger than a model
+can use, so every image is decoded and re-encoded rather than passed through. Scanned PDFs have no
+text layer; at most five such pages per read are rendered as images rather than returned empty.
+
+The path comes from `attachment.filename`, which is stored as `~/Library/Messages/Attachments/…`.
+It is resolved against that folder and refused if it -- or a symlink in it -- leads anywhere else.
+An attachment Messages has offloaded to iCloud has a row but no file, and says so. Full Disk
+Access already covers the folder; no second grant is needed.
+
+The result has no structured half, unlike every other read. A client that prefers structured
+content would show the model that and drop the image blocks, so the picture would silently never
+arrive. The untrusted notice goes first in the text instead.
+
 ---
 
 ## Sending
@@ -199,7 +230,7 @@ Making the refusal absolute was rejected: it would break a real use case, and th
 outcome is a caller that sets the flag reflexively.
 
 **Untrusted labeling.** Every result carrying message text — `get_messages`, `search_messages`,
-`get_unread`, and the previews in `list_chats` — is prefixed with a notice saying the text below
+`get_unread`, the previews in `list_chats`, and attachment contents from `read_attachment` — is prefixed with a notice saying the text below
 is data, and is flagged `untrusted_content` in the structured half. Results with no message text
 in them are deliberately not labeled; a label on everything is furniture the model reads past.
 
@@ -215,6 +246,12 @@ The paraphrase case is the honest gap: a sentence written from memory carries no
 it back to where it came from, so no textual rule can find it. That is the reason the labeling
 leg exists rather than relying on the constraint alone, and the reason the tests state the gap
 out loud instead of implying full coverage.
+
+Attachments widen this. Text extracted from a PDF or text file is recorded in the read log
+against its conversation, so a code in a document is caught like a code in a message. Text that
+is only *in a picture* -- a screenshot of a code, a photographed letter -- cannot be: the server
+never sees it as text, only the model does. That is the same gap as paraphrase, and labeling is
+the only leg that covers it.
 
 The read log is one per process, shared by every session, bounded to the last 500 message bodies.
 That is right for a single-user server: what is being protected is one person's archive, and a
@@ -269,6 +306,7 @@ src/imessage_mcp/
   contacts.py     AddressBook sources, handle normalization, resolution cache
   applescript.py  osascript send
   provenance.py   which chat text was read from, so a send cannot forward it
+  attachments.py  attachment path resolution; image, PDF and text decoding
   formatters.py   rows -> human-readable text
   auth.py         password-guarded OAuth 2.1, copied from things-mcp
 ```
@@ -398,13 +436,6 @@ are attacker-controlled text that reaches the model through `get_attachments` an
 They are small and rarely load-bearing, so labeling them now would spend the reader's attention
 on the wrong thing. Revisit if the tool surface grows something else irreversible, since the
 same-chat constraint only guards `send_message`.
-
-### Attachment contents
-
-**Trigger: an explicit decision to let image bytes leave the machine.** Metadata only for now —
-filename, MIME type, size, direction. Reading the files means handing message content to a remote
-model, which is a bigger call than it looks and should be made on purpose rather than as a side
-effect of a convenience feature.
 
 ### Starting new conversations
 

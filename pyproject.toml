@@ -8,6 +8,9 @@ license = "MIT"
 keywords = ["imessage", "mcp", "model-context-protocol", "macos"]
 dependencies = [
     "fastmcp>=3.0.0,<4",
+    "pillow>=11",
+    "pillow-heif>=0.21",
+    "pypdfium2>=4.30",
     "pytypedstream>=0.1.0",
 ]
 
