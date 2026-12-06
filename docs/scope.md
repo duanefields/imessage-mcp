@@ -172,6 +172,10 @@ iPhone photos are HEIC, which models do not accept, and a full-size one is far l
 can use, so every image is decoded and re-encoded rather than passed through. Scanned PDFs have no
 text layer; at most five such pages per read are rendered as images rather than returned empty.
 
+Images Messages flagged as sensitive (`is_commsafety_sensitive`, Communication Safety) are read
+like any other photo. That was decided on purpose: the archive is the operator's own, and the
+flag is a blur in the Messages UI, not a restriction on its owner.
+
 The path comes from `attachment.filename`, which is stored as `~/Library/Messages/Attachments/…`.
 It is resolved against that folder and refused if it -- or a symlink in it -- leads anywhere else.
 An attachment Messages has offloaded to iCloud has a row but no file, and says so. Full Disk
