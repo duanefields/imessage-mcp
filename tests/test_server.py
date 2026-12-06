@@ -48,6 +48,7 @@ async def test_every_tool_is_registered(client):
         "get_participants",
         "get_unread",
         "get_attachments",
+        "read_attachment",
         "send_message",
     }
 
@@ -217,8 +218,10 @@ async def test_attachments_are_metadata_only(client):
     item = structured(result)["items"][0]
     assert item["name"] == "IMG_0001.HEIC"
     assert "2.0 MB" in text(result)
-    # Nothing that could carry file contents or a local path.
+    # Contents come from read_attachment; the listing carries no file data or
+    # local path.
     assert not any(key in item for key in ("data", "contents", "path", "filename"))
+    assert "guid: ATT-0001" in text(result)
 
 
 async def test_structured_content_is_json_serializable(client):

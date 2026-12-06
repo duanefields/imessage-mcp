@@ -431,6 +431,77 @@ def count_chats(
 VISIBLE_ATTACHMENT = "a.hide_attachment = 0"
 
 
+def add_attachments(conn: sqlite3.Connection, messages: list[dict]) -> None:
+    """Set ``attachments`` on each message that has any, in place.
+
+    Each entry carries the attachment_guid ``read_attachment`` takes, so a photo
+    seen in a conversation can be opened without a second listing to find it.
+    """
+    wanted = [m["guid"] for m in messages if m.get("has_attachments")]
+    if not wanted:
+        return
+    placeholders = ",".join("?" * len(wanted))
+    rows = conn.execute(
+        f"""
+        SELECT m.guid AS message_guid, a.guid, a.transfer_name, a.mime_type
+          FROM attachment a
+          JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID
+          JOIN message m ON m.ROWID = maj.message_id
+         WHERE m.guid IN ({placeholders}) AND {VISIBLE_ATTACHMENT}
+         ORDER BY a.ROWID
+        """,
+        wanted,
+    ).fetchall()
+    by_message: dict[str, list[dict]] = {}
+    for row in rows:
+        by_message.setdefault(row["message_guid"], []).append(
+            {
+                "attachment_guid": row["guid"],
+                "name": row["transfer_name"],
+                "mime_type": row["mime_type"],
+            }
+        )
+    for message in messages:
+        if message["guid"] in by_message:
+            message["attachments"] = by_message[message["guid"]]
+
+
+def get_attachment(conn: sqlite3.Connection, attachment_guid: str) -> dict | None:
+    """One visible attachment, with the stored path ``attachments.resolve`` needs.
+
+    The path is for the server's own use and is not returned to the model.
+    """
+    row = conn.execute(
+        f"""
+        SELECT a.guid, a.filename, a.transfer_name, a.mime_type, a.uti,
+               a.total_bytes, a.is_outgoing, m.date, m.guid AS message_guid,
+               c.guid AS chat_guid
+          FROM attachment a
+          JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID
+          JOIN message m ON m.ROWID = maj.message_id
+          JOIN chat_message_join j ON j.message_id = m.ROWID
+          JOIN chat c ON c.ROWID = j.chat_id
+         WHERE a.guid = ? AND {VISIBLE_ATTACHMENT}
+         LIMIT 1
+        """,
+        (attachment_guid,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "attachment_guid": row["guid"],
+        "filename": row["filename"],
+        "name": row["transfer_name"],
+        "mime_type": row["mime_type"],
+        "uti": row["uti"],
+        "size_bytes": row["total_bytes"],
+        "is_outgoing": bool(row["is_outgoing"]),
+        "date": to_iso(row["date"]),
+        "message_guid": row["message_guid"],
+        "chat_guid": row["chat_guid"],
+    }
+
+
 def count_attachments(conn: sqlite3.Connection, chat_guid: str | None = None) -> int:
     where = f"WHERE {VISIBLE_ATTACHMENT}"
     params = []
@@ -486,6 +557,7 @@ def get_messages(
     messages = [_message_row(row) for row in rows]
     add_reactions(conn, chat_guid, messages)
     add_reply_context(conn, messages)
+    add_attachments(conn, messages)
     return messages
 
 
@@ -557,6 +629,7 @@ def get_unread(conn: sqlite3.Connection, limit: int = 50) -> list[dict]:
         for row in rows
     ]
     add_reply_context(conn, unread)
+    add_attachments(conn, unread)
     return unread
 
 
@@ -656,4 +729,5 @@ def search_messages(
                 }
             )
     add_reply_context(conn, page)
+    add_attachments(conn, page)
     return page, total

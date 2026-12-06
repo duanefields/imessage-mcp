@@ -132,6 +132,12 @@ def format_message(message: dict, resolver: ContactResolver | None = None) -> st
     if message.get("reactions"):
         reactions = ", ".join(_reaction(r, resolver) for r in message["reactions"])
         lines.append(f"  ↳ reactions: {reactions}")
+    for attachment in message.get("attachments") or []:
+        name = attachment.get("name") or "unnamed"
+        kind = attachment.get("mime_type") or "unknown type"
+        lines.append(
+            f"  ↳ attachment: {name} ({kind}), guid: {attachment['attachment_guid']}"
+        )
     return "\n".join(lines)
 
 
@@ -187,7 +193,10 @@ def format_attachment(attachment: dict) -> str:
     direction = "sent" if attachment.get("is_outgoing") else "received"
     kind = attachment.get("mime_type") or attachment.get("uti") or "unknown type"
     when = attachment.get("date") or "unknown time"
-    return f"[{when}] {name} — {kind}, {format_size(attachment.get('size_bytes'))}, {direction}"
+    return (
+        f"[{when}] {name} — {kind}, {format_size(attachment.get('size_bytes'))}, "
+        f"{direction}\n  guid: {attachment['attachment_guid']}"
+    )
 
 
 def format_attachments(attachments: list[dict]) -> str:
